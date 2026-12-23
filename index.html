@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="tl">
+<head>
+<meta charset="utf-8">
+<title>Lawin: Fighter Jet Simulator</title>
+<meta name="claude:search" content="A browser 3D fighter jet flight simulator with Tagalog controls. Fly a jet over sea and mountains, shoot red target drones, and avoid crashing. Works with keyboard or touch.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--hud:#fff3b0;--panel:#10304acc;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{margin:0;height:100%;overflow:hidden;background:#10304a;color:var(--hud);font:600 15px/1.5 "Trebuchet MS",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+canvas{display:block}
+#hud{position:fixed;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top,0px)) 14px;display:flex;justify-content:space-between;text-shadow:0 1px 3px #000;pointer-events:none;font-variant-numeric:tabular-nums}
+#cross{position:fixed;left:50%;top:40%;width:28px;height:28px;margin:-14px;border:2px solid var(--hud);border-radius:50%;pointer-events:none}
+#msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px}
+#msg div{background:var(--panel);padding:20px 24px;border-radius:10px;max-width:340px}
+h1{margin:0 0 8px;font-size:24px}
+button{font:inherit;background:var(--hud);color:#10304a;border:0;border-radius:8px;padding:10px 18px;cursor:pointer}
+.t{position:fixed;display:none;background:var(--panel);color:var(--hud);touch-action:none}
+#stick{left:20px;bottom:24px;width:130px;height:130px;border-radius:50%;border:2px solid var(--hud)}
+#fire{right:24px;bottom:30px;width:88px;height:88px;border-radius:50%}
+#up{right:24px;bottom:190px;width:56px;height:48px}
+#dn{right:24px;bottom:132px;width:56px;height:48px}
+@media(pointer:coarse){.t{display:block}}
+</style>
+</head>
+<body>
+<div id="hud"><div id="l"></div><div id="r"></div></div>
+<div id="cross"></div>
+<div id="stick" class="t"></div>
+<button id="fire" class="t">Putok</button>
+<button id="up" class="t">＋</button>
+<button id="dn" class="t">－</button>
+<div id="msg"><div>
+<h1>Lawin</h1>
+<p id="txt">Pabagsakin ang mga pulang drone. Iwasan ang dagat at mga bundok.<br><br>
+↑ / ↓: yumuko / umangat<br>← / →: kumiling at lumiko<br>A / D: timon<br>W / S: bilis<br>Space: putok<br>Sa phone: gamitin ang bilog at mga button.</p>
+<button id="go">Lumipad</button>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),V=(x,y,z)=>new THREE.Vector3(x,y,z),rnd=n=>(Math.random()-.5)*n;
+const R=new THREE.WebGLRenderer({antialias:true});document.body.prepend(R.domElement);
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(70,1,1,9000);
+S.background=new THREE.Color(0x87bfe8);S.fog=new THREE.Fog(0x87bfe8,1500,6000);
+S.add(new THREE.HemisphereLight(0xffffff,0x335544,.9));
+const sun=new THREE.DirectionalLight(0xfff0cc,.6);sun.position.set(1,2,1);S.add(sun);
+function size(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()}
+onresize=size;size();
+const mat=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true});
+function mesh(g,c,x=0,y=0,z=0,p=S){const m=new THREE.Mesh(g,mat(c));m.position.set(x,y,z);p.add(m);return m}
+const sea=mesh(new THREE.PlaneGeometry(20000,20000),0x1f6f8b);sea.rotation.x=-Math.PI/2;
+const hills=[];
+for(let i=0;i<110;i++){const r=80+Math.random()*220,h=60+Math.random()*350,x=rnd(9000),z=rnd(9000);
+ if(Math.hypot(x,z)<500)continue;
+ mesh(new THREE.ConeGeometry(r,h,7),i%3?0x3f7d4a:0x8a7a55,x,h/2,z);hills.push({x,z,r,h})}
+const jet=new THREE.Group();S.add(jet);
+const B=(w,h,d,c,x,y,z)=>mesh(new THREE.BoxGeometry(w,h,d),c,x,y,z,jet);
+B(1.6,1.3,9,0x8d99a6,0,0,0);
+mesh(new THREE.ConeGeometry(.9,3.5,8),0x6b7683,0,0,-6.2,jet).rotation.x=-Math.PI/2;
+for(const s of[-1,1]){B(5,.2,2.6,0x7b8794,s*3,0,1).rotation.y=-s*.45;B(2.4,.15,1.3,0x7b8794,s*1.8,0,4).rotation.y=-s*.3;B(.15,2,1.5,0x5d6875,s*.8,1.4,3.8).rotation.z=-s*.25}
+B(.8,.6,2,0x223344,0,.9,-2);
+const flame=mesh(new THREE.ConeGeometry(.5,3,8),0xff8a1f,0,0,6,jet);flame.rotation.x=Math.PI/2;flame.material.emissive.set(0xff5500);
+let drones=[],shots=[],keys={},on=false,thr,score,cool,stickX=0,stickY=0;
+const spot=d=>d.position.set(jet.position.x+rnd(1600),150+Math.random()*350,jet.position.z+rnd(1600));
+for(let i=0;i<6;i++){const d=mesh(new THREE.OctahedronGeometry(9),0xd9342b);drones.push(d)}
+function reset(){jet.position.set(0,250,0);jet.quaternion.identity();thr=.5;score=0;cool=0;keys={};
+ shots.forEach(s=>S.remove(s.m));shots=[];drones.forEach(spot);
+ C.position.set(0,262,32)}
+function end(t){on=false;$('txt').textContent=t+' Puntos: '+score;$('go').textContent='Ulitin';$('msg').style.display='flex'}
+$('go').onclick=()=>{reset();on=true;$('go').blur();$('msg').style.display='none'};
+onkeydown=e=>{keys[e.code]=1;if(on&&/Arrow|Space/.test(e.code))e.preventDefault()};
+onkeyup=e=>keys[e.code]=0;onblur=()=>keys={};
+function hold(el,k){el.onpointerdown=()=>keys[k]=1;el.onpointerup=el.onpointerleave=el.onpointercancel=()=>keys[k]=0}
+hold($('fire'),'Space');hold($('up'),'KeyW');hold($('dn'),'KeyS');
+const st=$('stick'),cl=v=>Math.max(-1,Math.min(1,v));
+st.onpointerdown=e=>{st.setPointerCapture(e.pointerId);move(e)};
+function move(e){if(!st.hasPointerCapture(e.pointerId))return;const b=st.getBoundingClientRect();stickX=cl((e.clientX-b.left)/65-1);stickY=cl((e.clientY-b.top)/65-1)}
+st.onpointermove=move;st.onpointerup=st.onpointercancel=()=>stickX=stickY=0;
+const k=c=>keys[c]?1:0,clock=new THREE.Clock(),Y=V(0,1,0);
+function step(dt){
+ thr=cl(thr+(k('KeyW')-k('KeyS'))*dt*.5);thr=Math.max(.15,thr);
+ jet.rotateX((k('ArrowDown')-k('ArrowUp')+stickY)*1.2*dt);
+ jet.rotateZ((k('ArrowLeft')-k('ArrowRight')-stickX)*2*dt);
+ jet.rotateY((k('KeyA')-k('KeyD'))*.6*dt);
+ jet.rotateOnWorldAxis(Y,V(1,0,0).applyQuaternion(jet.quaternion).y*.8*dt);
+ const f=V(0,0,-1).applyQuaternion(jet.quaternion),spd=60+thr*240,p=jet.position;
+ p.addScaledVector(f,spd*dt);p.y=Math.min(p.y,1500);
+ flame.scale.y=.3+thr;
+ cool-=dt;
+ if(k('Space')&&cool<0){cool=.12;const m=mesh(new THREE.SphereGeometry(1,5,4),0xffee66);m.material.emissive.set(0xffcc00);m.position.copy(p).addScaledVector(f,9);shots.push({m,v:f.clone().multiplyScalar(spd+600),t:1.5})}
+ shots=shots.filter(s=>{const a=s.m.position.clone();s.m.position.addScaledVector(s.v,dt);s.t-=dt;
+  const path=new THREE.Line3(a,s.m.position),q=V(0,0,0);
+  for(const d of drones)if(path.closestPointToPoint(d.position,true,q).distanceTo(d.position)<16){score+=100;spot(d);s.t=0}
+  if(s.t<=0)S.remove(s.m);return s.t>0});
+ for(const d of drones){d.rotation.y+=dt*2;if(d.position.distanceTo(p)>2000)spot(d);if(d.position.distanceTo(p)<12)return end('Nabangga mo ang drone!')}
+ if(p.y<4)return end('Bumagsak ka sa dagat!');
+ for(const h of hills)if(p.y<h.h&&Math.hypot(p.x-h.x,p.z-h.z)<h.r*(1-p.y/h.h))return end('Sumalpok ka sa bundok!');
+ sea.position.set(p.x,0,p.z);
+ let near=drones.reduce((a,b)=>a.position.distanceTo(p)<b.position.distanceTo(p)?a:b);
+ const n=jet.worldToLocal(near.position.clone()),dir=Math.abs(n.x)<30&&n.z<0?(n.y>30?'itaas':n.y<-30?'ibaba':'harap'):n.x>0?'kanan':'kaliwa';
+ $('l').innerHTML=`Bilis ${Math.round(spd*3.6)} km/h<br>Taas ${Math.round(p.y)} m`;
+ $('r').innerHTML=`Puntos ${score}<br>Target: ${dir}, ${Math.round(near.position.distanceTo(p))} m`;
+}
+function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),.05);if(on)step(dt);
+ const q=jet.quaternion,want=V(0,7,26).applyQuaternion(q).add(jet.position);
+ C.position.lerp(want,1-Math.exp(-12*dt));C.up.set(0,1,0).applyQuaternion(q);
+ C.lookAt(V(0,3,-40).applyQuaternion(q).add(jet.position));
+ const a=V(0,0,-300).applyQuaternion(q).add(jet.position).project(C);
+ $('cross').style.left=(a.x+1)*50+'%';$('cross').style.top=(1-a.y)*50+'%';
+ R.render(S,C)}
+reset();loop();
+</script>
+</body>
+</html>
